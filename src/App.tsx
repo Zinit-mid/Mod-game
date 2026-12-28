@@ -83,10 +83,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showBackups, setShowBackups] = useState(false);
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
 
   // Modals
   const [showAddGame, setShowAddGame] = useState(false);
@@ -114,7 +112,7 @@ export default function App() {
 
   const showNotice = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4500);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 5000);
   };
 
   useEffect(() => {
@@ -122,6 +120,8 @@ export default function App() {
       setGames(list);
       if (list.length > 0) setSelectedGameId(list[0].id);
     });
+    // Silently check for app updates in background on launch
+    api.checkAppUpdate().then(setUpdateInfo).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -201,32 +201,29 @@ export default function App() {
     }
   };
 
-  const handleCheckAppUpdate = async () => {
-    setShowUpdateModal(true);
-    setCheckingUpdate(true);
+  const handleOneClickUpdate = async () => {
+    setUpdatingApp(true);
     try {
-      const info = await api.checkAppUpdate();
+      const info =
+        updateInfo?.updateAvailable && updateInfo.installerDownloadUrl
+          ? updateInfo
+          : await api.checkAppUpdate();
       setUpdateInfo(info);
-    } catch (err) {
-      showNotice(`Không thể kiểm tra cập nhật: ${String(err)}`);
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
 
-  const handleDownloadUpdate = async () => {
-    if (!updateInfo?.installerDownloadUrl || !updateInfo.installerName) return;
-    setDownloadingUpdate(true);
-    try {
-      const msg = await api.downloadAndLaunchUpdate(
-        updateInfo.installerDownloadUrl,
-        updateInfo.installerName
-      );
-      showNotice(msg);
+      if (info.updateAvailable && info.installerDownloadUrl && info.installerName) {
+        showNotice(`Đang tải & tự động cập nhật lên v${info.latestVersion}...`);
+        const msg = await api.downloadAndLaunchUpdate(
+          info.installerDownloadUrl,
+          info.installerName
+        );
+        showNotice(msg);
+      } else {
+        showNotice(`Bạn đang dùng phiên bản mới nhất (v${info.currentVersion})!`);
+      }
     } catch (err) {
-      showNotice(`Lỗi tải bản cập nhật: ${String(err)}`);
+      showNotice(`Không thể cập nhật: ${String(err)}`);
     } finally {
-      setDownloadingUpdate(false);
+      setUpdatingApp(false);
     }
   };
 
@@ -465,16 +462,25 @@ export default function App() {
           <div className="flex items-center justify-between text-slate-300">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              ModForge v0.1.0
+              ModForge v0.1.2
             </span>
             <span className="text-[10px] text-slate-500">100% Local</span>
           </div>
           <button
-            onClick={handleCheckAppUpdate}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2d364d] bg-[#1a202e] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-orange-500/50 hover:bg-[#222a3d]"
+            disabled={updatingApp}
+            onClick={handleOneClickUpdate}
+            className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+              updateInfo?.updateAvailable
+                ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/20 hover:brightness-110"
+                : "border border-[#2d364d] bg-[#1a202e] text-slate-200 hover:border-orange-500/50 hover:bg-[#222a3d]"
+            }`}
           >
-            <Download className="h-3.5 w-3.5 text-orange-400" />
-            Kiểm tra cập nhật App
+            <Download className="h-3.5 w-3.5" />
+            {updatingApp
+              ? "Đang cập nhật..."
+              : updateInfo?.updateAvailable
+                ? `Cập nhật v${updateInfo.latestVersion} ngay`
+                : "Cập nhật App"}
           </button>
         </div>
       </aside>
@@ -1275,71 +1281,6 @@ export default function App() {
                 ))}
               </div>
             )}
-          </div>
-        </div>
-      )}
-      {/* App Auto-Update Modal */}
-      {showUpdateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#252d3f] bg-[#151923] p-5 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-base font-bold text-white">
-                <Download className="h-4 w-4 text-orange-400" />
-                Cập nhật ModForge Studio
-              </h3>
-              <button
-                onClick={() => setShowUpdateModal(false)}
-                className="text-xs text-slate-400 hover:text-white"
-              >
-                Đóng
-              </button>
-            </div>
-
-            {checkingUpdate ? (
-              <p className="py-6 text-center text-xs text-slate-400">
-                Đang kiểm tra bản phát hành mới từ GitHub (Zinit-mid/Mod-game)...
-              </p>
-            ) : updateInfo ? (
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between rounded-lg bg-[#0f131c] px-3 py-2">
-                  <span className="text-slate-400">Phiên bản hiện tại:</span>
-                  <span className="font-mono font-semibold text-white">
-                    v{updateInfo.currentVersion}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between rounded-lg bg-[#0f131c] px-3 py-2">
-                  <span className="text-slate-400">Phiên bản mới nhất:</span>
-                  <span
-                    className={`font-mono font-semibold ${
-                      updateInfo.updateAvailable
-                        ? "text-emerald-400"
-                        : "text-slate-300"
-                    }`}
-                  >
-                    v{updateInfo.latestVersion}
-                  </span>
-                </div>
-                <div className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#0d0f14] p-3 text-slate-300">
-                  {updateInfo.releaseNotes}
-                </div>
-                {updateInfo.updateAvailable && updateInfo.installerDownloadUrl ? (
-                  <button
-                    disabled={downloadingUpdate}
-                    onClick={handleDownloadUpdate}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    <Download className="h-4 w-4" />
-                    {downloadingUpdate
-                      ? "Đang tải bộ cài .exe..."
-                      : `Tải & Cập nhật ngay (${updateInfo.installerName})`}
-                  </button>
-                ) : (
-                  <p className="text-center text-emerald-400">
-                    Bạn đang dùng phiên bản mới nhất!
-                  </p>
-                )}
-              </div>
-            ) : null}
           </div>
         </div>
       )}

@@ -147,13 +147,15 @@ pub fn download_and_launch_update(
     {
         if safe_name.to_ascii_lowercase().ends_with(".msi") {
             Command::new("msiexec")
-                .args(["/i", &target.to_string_lossy()])
+                .args(["/i", &target.to_string_lossy(), "/passive", "/norestart"])
                 .spawn()
-                .map_err(|e| format!("Không thể mở trình cài đặt MSI: {}", e))?;
+                .map_err(|e| format!("Không thể chạy trình cập nhật MSI: {}", e))?;
         } else {
+            // NSIS /S performs a silent 1-click update with no Next/Next/Finish wizard steps
             Command::new(&target)
+                .arg("/S")
                 .spawn()
-                .map_err(|e| format!("Không thể chạy trình cài đặt EXE: {}", e))?;
+                .map_err(|e| format!("Không thể chạy trình cập nhật EXE: {}", e))?;
         }
     }
 
@@ -163,8 +165,7 @@ pub fn download_and_launch_update(
     }
 
     Ok(format!(
-        "Đã tải xong {} ({:.1} MB) và khởi chạy trình cài đặt cập nhật!",
-        safe_name,
+        "Đang tự động cập nhật ({:.1} MB)... App sẽ tự đóng trong giây lát để hoàn tất!",
         bytes.len() as f64 / (1024.0 * 1024.0)
     ))
 }

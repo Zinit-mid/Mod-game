@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "modforge-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "hex",
@@ -1939,7 +1939,7 @@ dependencies = [
 
 [[package]]
 name = "modforge-studio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "modforge-core",
  "serde",

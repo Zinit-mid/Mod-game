@@ -172,10 +172,17 @@ fn check_app_update() -> Result<AppUpdateInfo, String> {
 
 #[tauri::command]
 fn download_and_launch_update(
+    app: tauri::AppHandle,
     download_url: String,
     file_name: String,
 ) -> Result<String, String> {
-    core_download_and_launch_update(&download_url, &file_name)
+    let msg = core_download_and_launch_update(&download_url, &file_name)?;
+    // Close current process shortly after spawning silent installer so Windows can replace the .exe cleanly
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        app.exit(0);
+    });
+    Ok(msg)
 }
 
 #[tauri::command]
