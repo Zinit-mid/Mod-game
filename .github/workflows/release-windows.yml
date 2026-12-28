@@ -1,0 +1,51 @@
+name: Build & Release Windows Installer (.exe)
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Run Rust core tests
+        run: cargo test -p modforge-core
+
+      - name: Build Windows Installer (.exe / .msi) & Publish Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "ModForge Studio v__VERSION__"
+          releaseBody: |
+            ### ModForge Studio (Windows x64)
+            - Cài đặt trực tiếp bằng file `.exe` (không cần Node.js, Rust hay PowerShell).
+            - Tự động tải & cài thư viện **RE-UE4SS** ngay trong app.
+            - Hỗ trợ **Remnant: From the Ashes** (Save World Analyzer đối chiếu `profile.sav`, UE4SS Lua Resource Mod, Backup & Khôi phục Save 1-click).
+            - Tích hợp **Chế độ kiểm tra & tự cập nhật App** ngay trong thanh bên.
+          releaseDraft: false
+          prerelease: false
+          args: --bundles nsis,msi
