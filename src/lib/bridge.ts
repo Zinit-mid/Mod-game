@@ -4,6 +4,7 @@ import type {
   AppUpdateInfo,
   BackupRecord,
   DependencyStatus,
+  DiscoveredGame,
   GameRecord,
   GeneratedUe4ssMod,
   InstallDependencyResult,
@@ -673,5 +674,27 @@ export const api = {
       filesExtracted: 24,
       message: `Đã tự động tải & cài đặt ${dependencyId} thành công (Preview)!`,
     };
+  },
+
+  async scanInstalledGames(): Promise<DiscoveredGame[]> {
+    if (isTauriRuntime()) return invoke("scan_installed_games");
+    return [
+      {
+        name: "Remnant: From the Ashes",
+        installPath: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Remnant",
+        savePath: "C:\\Users\\Player\\AppData\\Local\\Remnant\\Saved\\SaveGames",
+        adapterId: "remnant_fta",
+        engine: "unreal_engine4",
+        source: "Steam",
+      },
+      {
+        name: "Crimson Desert",
+        installPath: "D:\\SteamLibrary\\steamapps\\common\\Crimson Desert",
+        savePath: "C:\\Users\\Player\\AppData\\Local\\Pearl Abyss\\CD\\save",
+        adapterId: "crimson_desert",
+        engine: "black_space",
+        source: "Steam",
+      },
+    ];
   },
 };

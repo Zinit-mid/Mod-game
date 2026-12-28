@@ -1,6 +1,9 @@
 use std::sync::Mutex;
 
 use modforge_core::deps::{DependencyStatus, InstallDependencyResult};
+use modforge_core::game_scanner::{
+    scan_installed_games as core_scan_installed_games, DiscoveredGame,
+};
 use modforge_core::models::{
     BackupRecord, GameRecord, LootMarker, MigrationReport, ModRecord, NewGameInput, NewModInput,
     ScanReport, ToggleModResult, TranslationEntry,
@@ -194,6 +197,11 @@ fn install_game_dependency(
     svc.install_dependency(&game_id, &dependency_id)
 }
 
+#[tauri::command]
+fn scan_installed_games() -> Vec<DiscoveredGame> {
+    core_scan_installed_games()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -232,6 +240,7 @@ pub fn run() {
             download_and_launch_update,
             check_game_dependencies,
             install_game_dependency,
+            scan_installed_games,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModForge Studio");

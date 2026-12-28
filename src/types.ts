@@ -191,3 +191,12 @@ export interface InstallDependencyResult {
   filesExtracted: number;
   message: string;
 }
+
+export interface DiscoveredGame {
+  name: string;
+  installPath: string;
+  savePath: string | null;
+  adapterId: string;
+  engine: EngineKind;
+  source: string;
+}

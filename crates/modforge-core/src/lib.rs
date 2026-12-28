@@ -2,6 +2,7 @@ pub mod adapters;
 pub mod backup;
 pub mod db;
 pub mod deps;
+pub mod game_scanner;
 pub mod models;
 pub mod remnant_save;
 pub mod snapshot;

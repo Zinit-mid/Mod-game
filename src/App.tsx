@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -26,6 +27,7 @@ import type {
   AppUpdateInfo,
   BackupRecord,
   DependencyStatus,
+  DiscoveredGame,
   GameRecord,
   LootMarker,
   ModCategory,
@@ -88,6 +90,10 @@ export default function App() {
 
   // Modals
   const [showAddGame, setShowAddGame] = useState(false);
+  const [addGameTab, setAddGameTab] = useState<"auto" | "manual">("auto");
+  const [discoveredGames, setDiscoveredGames] = useState<DiscoveredGame[]>([]);
+  const [scanningPcGames, setScanningPcGames] = useState(false);
+  const [gameSearch, setGameSearch] = useState("");
   const [newGameName, setNewGameName] = useState("");
   const [newGamePath, setNewGamePath] = useState("");
   const [newGameSavePath, setNewGameSavePath] = useState("");
@@ -133,6 +139,53 @@ export default function App() {
       setDeps(d);
     });
   }, [selectedGameId]);
+
+  const runPcGameScan = async () => {
+    setScanningPcGames(true);
+    try {
+      const list = await api.scanInstalledGames();
+      setDiscoveredGames(list);
+    } catch (err) {
+      showNotice(`Lỗi quét game trên máy: ${String(err)}`);
+    } finally {
+      setScanningPcGames(false);
+    }
+  };
+
+  const openAddGameModal = () => {
+    setAddGameTab("auto");
+    setGameSearch("");
+    setShowAddGame(true);
+    runPcGameScan();
+  };
+
+  const handleSelectDiscoveredGame = async (dg: DiscoveredGame) => {
+    const existing = games.find(
+      (g) =>
+        g.installPath.toLowerCase().replace(/\//g, "\\") ===
+        dg.installPath.toLowerCase().replace(/\//g, "\\")
+    );
+    if (existing) {
+      setSelectedGameId(existing.id);
+      setShowAddGame(false);
+      showNotice(`Đã mở "${existing.name}" để làm mod.`);
+      return;
+    }
+
+    const created = await api.registerGame({
+      name: dg.name,
+      installPath: dg.installPath,
+      savePath: dg.savePath,
+      adapterId: dg.adapterId,
+    });
+    const refreshed = await api.listGames();
+    setGames(refreshed);
+    setSelectedGameId(created.id);
+    setShowAddGame(false);
+    showNotice(
+      `Đã thêm "${created.name}" (${ENGINE_LABELS[created.engine]}) — sẵn sàng tạo mod!`
+    );
+  };
 
   const handleInstallDep = async (dep: DependencyStatus) => {
     if (!selectedGame) return;
@@ -360,11 +413,11 @@ export default function App() {
             Thư viện Game ({games.length})
           </span>
           <button
-            onClick={() => setShowAddGame(true)}
+            onClick={openAddGameModal}
             className="flex items-center gap-1 rounded-md bg-orange-500/15 px-2 py-1 text-xs font-medium text-orange-300 transition hover:bg-orange-500/25"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            Thêm
+            Quét / Thêm
           </button>
         </div>
 
@@ -831,8 +884,25 @@ export default function App() {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-slate-400">
-            Hãy thêm một tựa game ở thanh bên trái để bắt đầu.
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500/15 ring-1 ring-orange-500/30">
+              <Search className="h-7 w-7 text-orange-400" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white">
+                Chưa có game nào trong thư viện ModForge
+              </h2>
+              <p className="mt-1 max-w-md text-xs text-slate-400">
+                Bấm nút bên dưới để tự động quét toàn bộ game đã cài trên máy (Steam, Epic Games, các ổ đĩa Games...) rồi nhấp trực tiếp vào game bạn muốn làm mod.
+              </p>
+            </div>
+            <button
+              onClick={openAddGameModal}
+              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-orange-500/20 transition hover:brightness-110"
+            >
+              <Search className="h-4 w-4" />
+              Quét toàn bộ Game trên máy
+            </button>
           </div>
         )}
       </main>
@@ -844,102 +914,242 @@ export default function App() {
         </div>
       )}
 
-      {/* Add Game Modal */}
+      {/* Add / Auto-Scan Game Modal */}
       {showAddGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={handleAddGame}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#252d3f] bg-[#151923] p-5 shadow-2xl"
-          >
-            <h3 className="text-base font-bold text-white">Thêm Game mới</h3>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300">Tên game</label>
-              <input
-                required
-                value={newGameName}
-                onChange={(e) => setNewGameName(e.target.value)}
-                placeholder="VD: Remnant: From the Ashes"
-                className="w-full rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 text-xs text-white outline-none focus:border-orange-500"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300">
-                Thư mục cài đặt game (PC)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  required
-                  value={newGamePath}
-                  onChange={(e) => setNewGamePath(e.target.value)}
-                  placeholder="C:\SteamLibrary\steamapps\common\Remnant"
-                  className="flex-1 rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 font-mono text-xs text-white outline-none focus:border-orange-500"
-                />
-                <button
-                  type="button"
-                  onClick={handlePickGameFolder}
-                  className="flex items-center gap-1 rounded-lg border border-[#2d364d] bg-[#1a202e] px-2.5 py-2 text-xs text-slate-200 hover:border-slate-500 hover:bg-[#242c3f]"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-                  Chọn
-                </button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-[#252d3f] bg-[#151923] p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#252d3f] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Chọn Game để làm Mod
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  App tự tìm thư mục game trên các ổ đĩa — chỉ cần nhấp vào game bạn muốn mod.
+                </p>
               </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300">
-                Thư mục Save (tùy chọn — để trống tự gợi ý)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  value={newGameSavePath}
-                  onChange={(e) => setNewGameSavePath(e.target.value)}
-                  placeholder="%LOCALAPPDATA%\Remnant\Saved\SaveGames"
-                  className="flex-1 rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 font-mono text-xs text-white outline-none focus:border-orange-500"
-                />
-                <button
-                  type="button"
-                  onClick={handlePickSaveFolder}
-                  className="flex items-center gap-1 rounded-lg border border-[#2d364d] bg-[#1a202e] px-2.5 py-2 text-xs text-slate-200 hover:border-slate-500 hover:bg-[#242c3f]"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
-                  Chọn
-                </button>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300">Engine Adapter</label>
-              <select
-                value={newGameAdapter}
-                onChange={(e) => setNewGameAdapter(e.target.value)}
-                className="w-full rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 text-xs text-white outline-none focus:border-orange-500"
-              >
-                <option value="auto">Tự động nhận diện từ thư mục</option>
-                <option value="remnant_fta">
-                  Remnant: From the Ashes (UE4 / UE4SS)
-                </option>
-                <option value="crimson_desert">
-                  Crimson Desert (BlackSpace / PAZ)
-                </option>
-                <option value="generic_data">
-                  Generic Data (JSON/CSV/XML)
-                </option>
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowAddGame(false)}
-                className="rounded-lg px-3 py-2 text-xs text-slate-400 hover:text-white"
+                className="rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-[#1f2638] hover:text-white"
               >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-orange-500 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-400"
-              >
-                Lưu Game
+                Đóng
               </button>
             </div>
-          </form>
+
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAddGameTab("auto")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    addGameTab === "auto"
+                      ? "bg-orange-500 text-white"
+                      : "bg-[#1a202e] text-slate-300 hover:bg-[#232b3d]"
+                  }`}
+                >
+                  Quét tự động trên máy ({discoveredGames.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddGameTab("manual")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    addGameTab === "manual"
+                      ? "bg-orange-500 text-white"
+                      : "bg-[#1a202e] text-slate-300 hover:bg-[#232b3d]"
+                  }`}
+                >
+                  Nhập thủ công
+                </button>
+              </div>
+
+              {addGameTab === "auto" && (
+                <button
+                  type="button"
+                  disabled={scanningPcGames}
+                  onClick={runPcGameScan}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#2d364d] bg-[#1a202e] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 text-orange-400 ${
+                      scanningPcGames ? "animate-spin" : ""
+                    }`}
+                  />
+                  {scanningPcGames ? "Đang quét..." : "Quét lại"}
+                </button>
+              )}
+            </div>
+
+            {addGameTab === "auto" ? (
+              <div className="mt-3 flex min-h-0 flex-1 flex-col space-y-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                  <input
+                    value={gameSearch}
+                    onChange={(e) => setGameSearch(e.target.value)}
+                    placeholder="Tìm nhanh tên game (VD: Remnant, Crimson Desert...)"
+                    className="w-full rounded-lg border border-[#2d364d] bg-[#0d0f14] py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-orange-500"
+                  />
+                </div>
+
+                <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                  {scanningPcGames ? (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      Đang quét thư viện Steam, Epic Games và các ổ đĩa trên máy...
+                    </div>
+                  ) : discoveredGames.filter((g) =>
+                      g.name.toLowerCase().includes(gameSearch.toLowerCase())
+                    ).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#2d364d] p-8 text-center text-xs text-slate-400">
+                      Không tìm thấy game khớp từ khóa. Bạn có thể chuyển sang tab{" "}
+                      <button
+                        type="button"
+                        onClick={() => setAddGameTab("manual")}
+                        className="font-semibold text-orange-400 underline"
+                      >
+                        Nhập thủ công
+                      </button>{" "}
+                      để chọn thư mục riêng.
+                    </div>
+                  ) : (
+                    discoveredGames
+                      .filter((g) =>
+                        g.name.toLowerCase().includes(gameSearch.toLowerCase())
+                      )
+                      .map((dg) => {
+                        const alreadyAdded = games.some(
+                          (g) =>
+                            g.installPath.toLowerCase().replace(/\//g, "\\") ===
+                            dg.installPath.toLowerCase().replace(/\//g, "\\")
+                        );
+                        return (
+                          <button
+                            key={dg.installPath}
+                            type="button"
+                            onClick={() => handleSelectDiscoveredGame(dg)}
+                            className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#252d3f] bg-[#0f131c] p-3.5 text-left transition hover:border-orange-500/60 hover:bg-[#171d2b]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-white">
+                                  {dg.name}
+                                </span>
+                                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                  {dg.source}
+                                </span>
+                                <span className="rounded bg-[#1e2536] px-1.5 py-0.5 text-[10px] text-slate-300">
+                                  {ENGINE_LABELS[dg.engine]}
+                                </span>
+                                {alreadyAdded && (
+                                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                    Đã thêm
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
+                                {dg.installPath}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-lg bg-orange-500/20 px-3 py-1.5 text-xs font-semibold text-orange-300">
+                              {alreadyAdded ? "Mở Mod" : "Làm Mod ->"}
+                            </span>
+                          </button>
+                        );
+                      })
+                  )}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleAddGame} className="mt-4 space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs text-slate-300">Tên game</label>
+                  <input
+                    required
+                    value={newGameName}
+                    onChange={(e) => setNewGameName(e.target.value)}
+                    placeholder="VD: Remnant: From the Ashes"
+                    className="w-full rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 text-xs text-white outline-none focus:border-orange-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-slate-300">
+                    Thư mục cài đặt game (PC)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      required
+                      value={newGamePath}
+                      onChange={(e) => setNewGamePath(e.target.value)}
+                      placeholder="C:\SteamLibrary\steamapps\common\Remnant"
+                      className="flex-1 rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 font-mono text-xs text-white outline-none focus:border-orange-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handlePickGameFolder}
+                      className="flex items-center gap-1 rounded-lg border border-[#2d364d] bg-[#1a202e] px-2.5 py-2 text-xs text-slate-200 hover:border-slate-500 hover:bg-[#242c3f]"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+                      Chọn
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-slate-300">
+                    Thư mục Save (tùy chọn — để trống tự gợi ý)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      value={newGameSavePath}
+                      onChange={(e) => setNewGameSavePath(e.target.value)}
+                      placeholder="Tự động nhận diện từ LocalAppData"
+                      className="flex-1 rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 font-mono text-xs text-white outline-none focus:border-orange-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handlePickSaveFolder}
+                      className="flex items-center gap-1 rounded-lg border border-[#2d364d] bg-[#1a202e] px-2.5 py-2 text-xs text-slate-200 hover:border-slate-500 hover:bg-[#242c3f]"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+                      Chọn
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-slate-300">Engine Adapter</label>
+                  <select
+                    value={newGameAdapter}
+                    onChange={(e) => setNewGameAdapter(e.target.value)}
+                    className="w-full rounded-lg border border-[#2d364d] bg-[#0d0f14] px-3 py-2 text-xs text-white outline-none focus:border-orange-500"
+                  >
+                    <option value="auto">Tự động nhận diện từ thư mục</option>
+                    <option value="remnant_fta">
+                      Remnant: From the Ashes (UE4 / UE4SS)
+                    </option>
+                    <option value="crimson_desert">
+                      Crimson Desert (BlackSpace / PAZ)
+                    </option>
+                    <option value="generic_data">
+                      Generic Data (JSON/CSV/XML)
+                    </option>
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddGame(false)}
+                    className="rounded-lg px-3 py-2 text-xs text-slate-400 hover:text-white"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-orange-500 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-400"
+                  >
+                    Lưu Game
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
 

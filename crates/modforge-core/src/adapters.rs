@@ -41,6 +41,15 @@ pub fn detect_adapter(install_path: &Path, explicit_adapter: Option<&str>) -> Ad
     build_generic_detection(install_path)
 }
 
+fn expand_local_appdata(suffix: &str) -> String {
+    if let Ok(base) = std::env::var("LOCALAPPDATA") {
+        if !base.trim().is_empty() {
+            return format!(r"{}\{}", base.trim_end_matches('\\'), suffix);
+        }
+    }
+    format!(r"%LOCALAPPDATA%\{}", suffix)
+}
+
 fn build_remnant_fta_detection(install_path: &Path) -> AdapterDetection {
     let mut hints = Vec::new();
     let paks_dir = install_path.join("Remnant").join("Content").join("Paks");
@@ -66,7 +75,7 @@ fn build_remnant_fta_detection(install_path: &Path) -> AdapterDetection {
     AdapterDetection {
         adapter_id: "remnant_fta".to_string(),
         engine: EngineKind::UnrealEngine4,
-        suggested_save_path: Some(r"%LOCALAPPDATA%\Remnant\Saved\SaveGames".to_string()),
+        suggested_save_path: Some(expand_local_appdata(r"Remnant\Saved\SaveGames")),
         hints,
     }
 }
@@ -95,7 +104,7 @@ fn build_crimson_desert_detection(install_path: &Path) -> AdapterDetection {
     AdapterDetection {
         adapter_id: "crimson_desert".to_string(),
         engine: EngineKind::BlackSpace,
-        suggested_save_path: Some(r"%LOCALAPPDATA%\Pearl Abyss\CD\save".to_string()),
+        suggested_save_path: Some(expand_local_appdata(r"Pearl Abyss\CD\save")),
         hints,
     }
 }
