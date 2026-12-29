@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use modforge_core::crimson_desert::{CdModOutput, CdScanSummary};
 use modforge_core::deps::{DependencyStatus, InstallDependencyResult};
 use modforge_core::game_scanner::{
     scan_installed_games as core_scan_installed_games, DiscoveredGame,
@@ -244,6 +245,49 @@ fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<(), String>
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn cd_scan_game(state: State<'_, AppState>, game_id: String) -> Result<CdScanSummary, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.cd_scan_game(&game_id)
+}
+
+#[tauri::command]
+fn cd_generate_inventory_mod(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<CdModOutput, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.cd_generate_inventory_mod(&game_id)
+}
+
+#[tauri::command]
+fn cd_generate_rare_chest_mod(
+    state: State<'_, AppState>,
+    game_id: String,
+    radius_m: u32,
+) -> Result<CdModOutput, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.cd_generate_rare_chest_mod(&game_id, radius_m)
+}
+
+#[tauri::command]
+fn cd_install_chest_zoom_mod(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<CdModOutput, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.cd_install_chest_zoom_mod(&game_id)
+}
+
+#[tauri::command]
+fn cd_disable_chest_zoom_mod(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<String, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.cd_disable_chest_zoom_mod(&game_id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -287,6 +331,11 @@ pub fn run() {
             deploy_loot_radar_mod,
             read_live_radar_state,
             set_always_on_top,
+            cd_scan_game,
+            cd_generate_inventory_mod,
+            cd_generate_rare_chest_mod,
+            cd_install_chest_zoom_mod,
+            cd_disable_chest_zoom_mod,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModForge Studio");

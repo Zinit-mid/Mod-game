@@ -235,3 +235,18 @@ export interface LiveRadarState {
   scanRadiusM: number;
   blips: RadarBlip[];
 }
+
+export interface CdScanSummary {
+  filesIn0008: number;
+  inventoryFound: boolean;
+  inventorySlotsFound: number;
+  rareChestTableFound: boolean;
+  chestZoomInstalled: boolean;
+  reportLines: string[];
+}
+
+export interface CdModOutput {
+  modName: string;
+  outputFiles: string[];
+  reportLines: string[];
+}

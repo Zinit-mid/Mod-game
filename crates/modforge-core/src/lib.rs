@@ -1,5 +1,7 @@
 pub mod adapters;
 pub mod backup;
+pub mod cd_format;
+pub mod crimson_desert;
 pub mod db;
 pub mod deps;
 pub mod game_scanner;
@@ -17,6 +19,10 @@ use uuid::Uuid;
 
 use crate::adapters::detect_adapter;
 use crate::backup::copy_recursive;
+use crate::crimson_desert::{
+    disable_cd_chest_zoom_mod, generate_cd_inventory_mod, generate_cd_rare_chest_mod,
+    install_cd_chest_zoom_mod, scan_cd_game, CdModOutput, CdScanSummary,
+};
 use crate::db::{Database, DbResult};
 use crate::deps::{
     check_game_dependencies, install_remnant_dependency, read_ue4ss_log, DependencyStatus,
@@ -481,6 +487,104 @@ impl ModForgeService {
         let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
         let folder = mod_folder_name.unwrap_or("ModForge_LootRadar");
         core_read_live_radar_state(Path::new(&game.install_path), folder)
+    }
+
+    // --- Crimson Desert (BlackSpace Engine) ---
+
+    pub fn cd_scan_game(&self, game_id: &str) -> Result<CdScanSummary, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        scan_cd_game(Path::new(&game.install_path))
+    }
+
+    pub fn cd_generate_inventory_mod(&self, game_id: &str) -> Result<CdModOutput, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        let out = generate_cd_inventory_mod(Path::new(&game.install_path))?;
+        let now = Utc::now().to_rfc3339();
+        let _ = self.db.insert_mod(&ModRecord {
+            id: Uuid::new_v4().to_string(),
+            game_id: game.id,
+            name: out.mod_name.clone(),
+            category: ModCategory::Resource,
+            description: "Xuất 2 file TangO_1440_AnToan.json & TangO_1440_TatCa.json chuẩn DMM V3 vào thư mục ModForge_Mods/.".into(),
+            enabled: true,
+            status: ModStatus::Applied,
+            game_version_built_for: game
+                .last_snapshot_hash
+                .unwrap_or_else(|| game.detected_version),
+            blueprint_json: serde_json::json!({
+                "cdModType": "inventory_dmm_v3",
+                "outputFiles": out.output_files
+            })
+            .to_string(),
+            created_at: now.clone(),
+            updated_at: now,
+        });
+        Ok(out)
+    }
+
+    pub fn cd_generate_rare_chest_mod(
+        &self,
+        game_id: &str,
+        radius_m: u32,
+    ) -> Result<CdModOutput, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        let out = generate_cd_rare_chest_mod(Path::new(&game.install_path), radius_m)?;
+        let now = Utc::now().to_rfc3339();
+        let _ = self.db.insert_mod(&ModRecord {
+            id: Uuid::new_v4().to_string(),
+            game_id: game.id,
+            name: out.mod_name.clone(),
+            category: ModCategory::LootMap,
+            description: format!(
+                "Hiện rương hiếm (TreasureBox) trên bản đồ trong bán kính {} m — xuất RuongHiem.json vào ModForge_Mods/.",
+                radius_m
+            ),
+            enabled: true,
+            status: ModStatus::Applied,
+            game_version_built_for: game
+                .last_snapshot_hash
+                .unwrap_or_else(|| game.detected_version),
+            blueprint_json: serde_json::json!({
+                "cdModType": "rare_chest_map",
+                "radiusM": radius_m,
+                "outputFiles": out.output_files
+            })
+            .to_string(),
+            created_at: now.clone(),
+            updated_at: now,
+        });
+        Ok(out)
+    }
+
+    pub fn cd_install_chest_zoom_mod(&self, game_id: &str) -> Result<CdModOutput, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        let out = install_cd_chest_zoom_mod(Path::new(&game.install_path))?;
+        let now = Utc::now().to_rfc3339();
+        let _ = self.db.insert_mod(&ModRecord {
+            id: Uuid::new_v4().to_string(),
+            game_id: game.id,
+            name: out.mod_name.clone(),
+            category: ModCategory::LootMap,
+            description: "Cài trực tiếp vào mods/RuongZoom/ — giữ biểu tượng rương luôn hiện khi thu nhỏ bản đồ thế giới.".into(),
+            enabled: true,
+            status: ModStatus::Applied,
+            game_version_built_for: game
+                .last_snapshot_hash
+                .unwrap_or_else(|| game.detected_version),
+            blueprint_json: serde_json::json!({
+                "cdModType": "chest_zoom",
+                "outputFiles": out.output_files
+            })
+            .to_string(),
+            created_at: now.clone(),
+            updated_at: now,
+        });
+        Ok(out)
+    }
+
+    pub fn cd_disable_chest_zoom_mod(&self, game_id: &str) -> Result<String, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        disable_cd_chest_zoom_mod(Path::new(&game.install_path))
     }
 }
 

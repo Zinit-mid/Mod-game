@@ -3,6 +3,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppUpdateInfo,
   BackupRecord,
+  CdModOutput,
+  CdScanSummary,
   DependencyStatus,
   DeployedRadarMod,
   DiscoveredGame,
@@ -790,5 +792,72 @@ export const api = {
 
   async setAlwaysOnTop(enabled: boolean): Promise<void> {
     if (isTauriRuntime()) return invoke("set_always_on_top", { enabled });
+  },
+
+  async cdScanGame(gameId: string): Promise<CdScanSummary> {
+    if (isTauriRuntime()) return invoke("cd_scan_game", { gameId });
+    return {
+      filesIn0008: 1248,
+      inventoryFound: true,
+      inventorySlotsFound: 8,
+      rareChestTableFound: true,
+      chestZoomInstalled: false,
+      reportLines: [
+        "Đã quét nhóm 0008 của Crimson Desert (1248 tệp dữ liệu).",
+        "• Ô chứa đồ: nhận diện 8/8 loại túi/kho (Balo, Kho trại, Kho thành phố, Tủ đồ...)",
+        "• Bảng rương hiếm: levelgimmicksceneobjectinfo.staticinfobody sẵn sàng",
+      ],
+    };
+  },
+
+  async cdGenerateInventoryMod(gameId: string): Promise<CdModOutput> {
+    if (isTauriRuntime()) return invoke("cd_generate_inventory_mod", { gameId });
+    return {
+      modName: "Tăng ô chứa đồ (732 An toàn / 1440 Tất cả — DMM V3)",
+      outputFiles: [
+        "Crimson Desert/ModForge_Mods/TangO_1440_AnToan.json",
+        "Crimson Desert/ModForge_Mods/TangO_1440_TatCa.json",
+      ],
+      reportLines: [
+        "+ Túi đồ (balo): 240 ô -> 732 ô (An toàn) / 1440 ô",
+        "+ Kho riêng ở trại: 1440 ô",
+        "+ Kho thành phố / nồi Kuku: 732 ô / 1440 ô",
+      ],
+    };
+  },
+
+  async cdGenerateRareChestMod(
+    gameId: string,
+    radiusM: number
+  ): Promise<CdModOutput> {
+    if (isTauriRuntime()) {
+      return invoke("cd_generate_rare_chest_mod", { gameId, radiusM });
+    }
+    return {
+      modName: `Hiện Rương Hiếm trên bản đồ (${radiusM} m)`,
+      outputFiles: ["Crimson Desert/ModForge_Mods/RuongHiem.json"],
+      reportLines: [
+        `Đã tạo mod Hiện Rương Hiếm (${radiusM} m) khớp bản game hiện tại.`,
+        "+ TreasureBox: tìm thấy đúng pattern bán kính",
+        "+ TreasureBox_Sector: tìm thấy đúng pattern bán kính",
+      ],
+    };
+  },
+
+  async cdInstallChestZoomMod(gameId: string): Promise<CdModOutput> {
+    if (isTauriRuntime()) return invoke("cd_install_chest_zoom_mod", { gameId });
+    return {
+      modName: "Hiện Rương khi Zoom xa bản đồ (RuongZoom)",
+      outputFiles: ["Crimson Desert/mods/RuongZoom"],
+      reportLines: [
+        "Đã cài trực tiếp vào Crimson Desert/mods/RuongZoom",
+        "Biểu tượng rương giờ luôn hiển thị ngay cả khi thu nhỏ bản đồ thế giới.",
+      ],
+    };
+  },
+
+  async cdDisableChestZoomMod(gameId: string): Promise<string> {
+    if (isTauriRuntime()) return invoke("cd_disable_chest_zoom_mod", { gameId });
+    return "Đã gỡ Mod Hiện Rương Khi Zoom Xa khỏi thư mục mods/.";
   },
 };

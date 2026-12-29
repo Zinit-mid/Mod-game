@@ -20,6 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
+import { CrimsonDesertPanel } from "./components/CrimsonDesertPanel";
 import { LootRadarPanel } from "./components/LootRadarPanel";
 import { RemnantWorldAnalyzer } from "./components/RemnantWorldAnalyzer";
 import { Ue4ssResourceBuilder } from "./components/Ue4ssResourceBuilder";
@@ -463,7 +464,7 @@ export default function App() {
           <div className="flex items-center justify-between text-slate-300">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              ModForge v0.1.4
+              ModForge v0.2.0
             </span>
             <span className="text-[10px] text-slate-500">100% Local</span>
           </div>
@@ -615,7 +616,10 @@ export default function App() {
                     },
                     {
                       id: "resources",
-                      label: `Tài nguyên & UE4SS (${resourceMods.length})`,
+                      label:
+                        selectedGame.adapterId === "crimson_desert"
+                          ? "Mod Crimson Desert (Túi & Rương)"
+                          : `Tài nguyên & UE4SS (${resourceMods.length})`,
                       icon: Package,
                     },
                     {
@@ -679,7 +683,10 @@ export default function App() {
                       )}
                       <button
                         onClick={() => {
-                          if (selectedGame.adapterId === "remnant_fta") {
+                          if (
+                            selectedGame.adapterId === "remnant_fta" ||
+                            selectedGame.adapterId === "crimson_desert"
+                          ) {
                             setActiveTab("resources");
                           } else {
                             setShowAddMod(true);
@@ -885,13 +892,21 @@ export default function App() {
                       }}
                       onNotice={showNotice}
                     />
+                  ) : selectedGame.adapterId === "crimson_desert" ? (
+                    <CrimsonDesertPanel
+                      game={selectedGame}
+                      onModChanged={async () => {
+                        setMods(await api.listMods(selectedGame.id));
+                      }}
+                      onNotice={showNotice}
+                    />
                   ) : (
                     <div>
                       <h3 className="text-base font-semibold text-white">
                         Rule-based Resource Patcher
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Crimson Desert dùng Pattern Scanner & gói PAZ ghi đè số thứ tự kế tiếp.
+                        Hỗ trợ tạo patch JSON/CSV/XML/INI cho game Generic Data.
                       </p>
                     </div>
                   )}
