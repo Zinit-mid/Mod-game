@@ -4,6 +4,7 @@ use modforge_core::deps::{DependencyStatus, InstallDependencyResult};
 use modforge_core::game_scanner::{
     scan_installed_games as core_scan_installed_games, DiscoveredGame,
 };
+use modforge_core::loot_radar::{DeployedRadarMod, LiveRadarState, LootRadarConfig};
 use modforge_core::models::{
     BackupRecord, GameRecord, LootMarker, MigrationReport, ModRecord, NewGameInput, NewModInput,
     ScanReport, ToggleModResult, TranslationEntry,
@@ -215,6 +216,34 @@ fn read_ue4ss_log(state: State<'_, AppState>, game_id: String) -> Result<String,
     svc.read_ue4ss_log(&game_id)
 }
 
+#[tauri::command]
+fn deploy_loot_radar_mod(
+    state: State<'_, AppState>,
+    game_id: String,
+    config: LootRadarConfig,
+) -> Result<DeployedRadarMod, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.deploy_loot_radar_mod(&game_id, &config)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_live_radar_state(
+    state: State<'_, AppState>,
+    game_id: String,
+    mod_folder_name: Option<String>,
+) -> Result<LiveRadarState, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.read_live_radar_state(&game_id, mod_folder_name.as_deref())
+}
+
+#[tauri::command]
+fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<(), String> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -255,6 +284,9 @@ pub fn run() {
             install_game_dependency,
             scan_installed_games,
             read_ue4ss_log,
+            deploy_loot_radar_mod,
+            read_live_radar_state,
+            set_always_on_top,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModForge Studio");

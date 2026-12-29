@@ -200,3 +200,38 @@ export interface DiscoveredGame {
   engine: EngineKind;
   source: string;
 }
+
+export interface LootRadarConfig {
+  modFolderName: string;
+  scanRadiusM: number;
+  scanIntervalMs: number;
+  toggleHotkey: string;
+  detectChests: boolean;
+  detectRingsAmulets: boolean;
+  detectTomesSimulacrum: boolean;
+  detectWeaponsArmor: boolean;
+}
+
+export interface DeployedRadarMod {
+  modFolderName: string;
+  deployedPath: string;
+  radarStateFile: string;
+}
+
+export interface RadarBlip {
+  name: string;
+  category: string;
+  distanceM: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  direction: string;
+}
+
+export interface LiveRadarState {
+  active: boolean;
+  updatedAtMs: number;
+  playerYaw: number;
+  scanRadiusM: number;
+  blips: RadarBlip[];
+}

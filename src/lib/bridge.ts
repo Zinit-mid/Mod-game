@@ -4,11 +4,14 @@ import type {
   AppUpdateInfo,
   BackupRecord,
   DependencyStatus,
+  DeployedRadarMod,
   DiscoveredGame,
   GameRecord,
   GeneratedUe4ssMod,
   InstallDependencyResult,
+  LiveRadarState,
   LootMarker,
+  LootRadarConfig,
   MigrationReport,
   ModRecord,
   NewGameInput,
@@ -701,5 +704,91 @@ export const api = {
   async readUe4ssLog(gameId: string): Promise<string> {
     if (isTauriRuntime()) return invoke("read_ue4ss_log", { gameId });
     return "=== UE4SS.log (Preview) ===\n[ModForge_Resources] ModForge_Resources loaded!\n[ModForge_Resources] Hooked OK: /Script/GunfireRuntime.InventoryComponent:AddItem";
+  },
+
+  async deployLootRadarMod(
+    gameId: string,
+    config: LootRadarConfig
+  ): Promise<DeployedRadarMod> {
+    if (isTauriRuntime()) return invoke("deploy_loot_radar_mod", { gameId, config });
+    const created: ModRecord = {
+      id: `mod-${Date.now()}`,
+      gameId,
+      name: `Radar Rương & Đồ xịn (${config.scanRadiusM}m · Phím ${config.toggleHotkey})`,
+      category: "loot_map",
+      description: "Quét rương, nhẫn, dây chuyền, Tome, Simulacrum và hiển thị trực tiếp lên Radar Minimap.",
+      enabled: true,
+      status: "applied",
+      gameVersionBuiltFor: "UE4-Build-214",
+      blueprintJson: JSON.stringify(config, null, 2),
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    demoMods = [created, ...demoMods];
+    return {
+      modFolderName: config.modFolderName,
+      deployedPath: `Remnant/Binaries/Win64/Mods/${config.modFolderName}`,
+      radarStateFile: `Remnant/Binaries/Win64/Mods/${config.modFolderName}/radar_state.json`,
+    };
+  },
+
+  async readLiveRadarState(
+    gameId: string,
+    modFolderName?: string
+  ): Promise<LiveRadarState> {
+    if (isTauriRuntime()) {
+      return invoke("read_live_radar_state", {
+        gameId,
+        modFolderName: modFolderName ?? null,
+      });
+    }
+    return {
+      active: true,
+      updatedAtMs: Date.now(),
+      playerYaw: 0,
+      scanRadiusM: 120,
+      blips: [
+        {
+          name: "Simulacrum",
+          category: "simulacrum",
+          distanceM: 22.5,
+          dx: 16,
+          dy: -15,
+          dz: 0,
+          direction: "Phía trước",
+        },
+        {
+          name: "Tome Of Knowledge",
+          category: "tome",
+          distanceM: 38.0,
+          dx: -24,
+          dy: 28,
+          dz: 320,
+          direction: "Bên trái (Tầng trên)",
+        },
+        {
+          name: "Ring DevouringLoop",
+          category: "ring_amulet",
+          distanceM: 54.2,
+          dx: 42,
+          dy: 34,
+          dz: 0,
+          direction: "Bên phải",
+        },
+        {
+          name: "Loot Chest Rare",
+          category: "chest",
+          distanceM: 14.8,
+          dx: 10,
+          dy: 11,
+          dz: 0,
+          direction: "Phía trước",
+        },
+      ],
+    };
+  },
+
+  async setAlwaysOnTop(enabled: boolean): Promise<void> {
+    if (isTauriRuntime()) return invoke("set_always_on_top", { enabled });
   },
 };

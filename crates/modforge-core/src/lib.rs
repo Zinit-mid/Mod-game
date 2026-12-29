@@ -3,6 +3,7 @@ pub mod backup;
 pub mod db;
 pub mod deps;
 pub mod game_scanner;
+pub mod loot_radar;
 pub mod models;
 pub mod remnant_save;
 pub mod snapshot;
@@ -20,6 +21,11 @@ use crate::db::{Database, DbResult};
 use crate::deps::{
     check_game_dependencies, install_remnant_dependency, read_ue4ss_log, DependencyStatus,
     InstallDependencyResult,
+};
+use crate::loot_radar::{
+    deploy_loot_radar_mod as core_deploy_loot_radar_mod,
+    read_live_radar_state as core_read_live_radar_state, DeployedRadarMod, LiveRadarState,
+    LootRadarConfig,
 };
 use crate::models::{
     BackupRecord, GameRecord, LootMarker, MigrationReport, ModCategory, ModRecord, ModStatus,
@@ -432,6 +438,49 @@ impl ModForgeService {
     pub fn read_ue4ss_log(&self, game_id: &str) -> Result<String, String> {
         let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
         read_ue4ss_log(Path::new(&game.install_path))
+    }
+
+    pub fn deploy_loot_radar_mod(
+        &self,
+        game_id: &str,
+        cfg: &LootRadarConfig,
+    ) -> DbResult<DeployedRadarMod> {
+        let game = self.db.get_game(game_id)?;
+        let deployed = core_deploy_loot_radar_mod(Path::new(&game.install_path), cfg)?;
+
+        let blueprint_json = serde_json::to_string_pretty(cfg).unwrap_or_else(|_| "{}".into());
+        let now = Utc::now().to_rfc3339();
+        let mod_rec = ModRecord {
+            id: Uuid::new_v4().to_string(),
+            game_id: game.id,
+            name: format!(
+                "Radar Rương & Đồ xịn ({}m · Phím {})",
+                cfg.scan_radius_m, cfg.toggle_hotkey
+            ),
+            category: ModCategory::LootMap,
+            description: "Quét rương, nhẫn, dây chuyền, Tome of Knowledge, Simulacrum và hiển thị trực tiếp lên Radar Minimap.".into(),
+            enabled: true,
+            status: ModStatus::Applied,
+            game_version_built_for: game
+                .last_snapshot_hash
+                .unwrap_or_else(|| game.detected_version),
+            blueprint_json,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        self.db.insert_mod(&mod_rec)?;
+
+        Ok(deployed)
+    }
+
+    pub fn read_live_radar_state(
+        &self,
+        game_id: &str,
+        mod_folder_name: Option<&str>,
+    ) -> Result<LiveRadarState, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        let folder = mod_folder_name.unwrap_or("ModForge_LootRadar");
+        core_read_live_radar_state(Path::new(&game.install_path), folder)
     }
 }
 

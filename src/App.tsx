@@ -20,6 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
+import { LootRadarPanel } from "./components/LootRadarPanel";
 import { RemnantWorldAnalyzer } from "./components/RemnantWorldAnalyzer";
 import { Ue4ssResourceBuilder } from "./components/Ue4ssResourceBuilder";
 import { api, isTauriRuntime } from "./lib/bridge";
@@ -462,7 +463,7 @@ export default function App() {
           <div className="flex items-center justify-between text-slate-300">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              ModForge v0.1.3
+              ModForge v0.1.4
             </span>
             <span className="text-[10px] text-slate-500">100% Local</span>
           </div>
@@ -677,78 +678,200 @@ export default function App() {
                         </button>
                       )}
                       <button
-                        onClick={() => setShowAddMod(true)}
-                        className="flex items-center gap-1.5 rounded-lg bg-[#1e2536] px-3 py-2 text-xs font-semibold text-slate-100 ring-1 ring-[#2d364d] transition hover:bg-[#252e42]"
+                        onClick={() => {
+                          if (selectedGame.adapterId === "remnant_fta") {
+                            setActiveTab("resources");
+                          } else {
+                            setShowAddMod(true);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-orange-500/20 transition hover:bg-orange-400"
                       >
-                        <Plus className="h-4 w-4 text-orange-400" />
+                        <Plus className="h-4 w-4" />
                         Tạo Mod mới
                       </button>
                     </div>
                   </div>
 
-                  <div className="grid gap-3">
-                    {mods.map((mod) => (
-                      <div
-                        key={mod.id}
-                        className="rounded-xl border border-[#252d3f] bg-[#151923] p-4 transition hover:border-[#344059]"
+                  {mods.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#2d364d] p-8 text-center text-xs text-slate-400">
+                      Chưa có mod nào. Bấm{" "}
+                      <button
+                        onClick={() =>
+                          selectedGame.adapterId === "remnant_fta"
+                            ? setActiveTab("resources")
+                            : setShowAddMod(true)
+                        }
+                        className="font-semibold text-orange-400 underline"
                       >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-white">
-                                {mod.name}
-                              </span>
-                              <span
-                                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                                  CATEGORY_META[mod.category].badge
-                                }`}
-                              >
-                                {CATEGORY_META[mod.category].label}
-                              </span>
-                              {mod.status === "needs_migration" && (
-                                <span className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
-                                  <Sparkles className="h-3 w-3" />
-                                  Cần cập nhật theo game mới
-                                </span>
-                              )}
+                        Tạo Mod mới
+                      </button>{" "}
+                      để chọn thông số bằng thanh trượt (không cần viết code).
+                    </div>
+                  ) : (
+                    <div className="grid gap-3">
+                      {mods.map((mod) => {
+                        let parsed: Record<string, unknown> | null = null;
+                        try {
+                          parsed = JSON.parse(mod.blueprintJson);
+                        } catch {
+                          parsed = null;
+                        }
+                        const isUe4ssConfig =
+                          parsed && typeof parsed.scrapMultiplier === "number";
+                        const isRadarConfig =
+                          parsed && typeof parsed.scanRadiusM === "number";
+                        const hotkey =
+                          (parsed?.grantHotkey as string | undefined) ||
+                          (parsed?.toggleHotkey as string | undefined) ||
+                          "F7";
+
+                        return (
+                          <div
+                            key={mod.id}
+                            className="rounded-xl border border-[#252d3f] bg-[#151923] p-4 transition hover:border-[#344059]"
+                          >
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-white">
+                                    {mod.name}
+                                  </span>
+                                  <span
+                                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                      CATEGORY_META[mod.category].badge
+                                    }`}
+                                  >
+                                    {CATEGORY_META[mod.category].label}
+                                  </span>
+                                  <span
+                                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                      mod.enabled
+                                        ? "bg-emerald-500/15 text-emerald-300"
+                                        : "bg-slate-700/60 text-slate-400"
+                                    }`}
+                                  >
+                                    {mod.enabled ? "Đang bật trong game" : "Đang tắt"}
+                                  </span>
+                                  {mod.status === "needs_migration" && (
+                                    <span className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                                      <Sparkles className="h-3 w-3" />
+                                      Cần cập nhật theo game mới
+                                    </span>
+                                  )}
+                                </div>
+                                {mod.description && (
+                                  <p className="text-xs text-slate-400">
+                                    {mod.description}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2.5">
+                                <button
+                                  onClick={() => handleToggleMod(mod)}
+                                  title={mod.enabled ? "Tắt mod" : "Bật mod"}
+                                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
+                                    mod.enabled ? "bg-orange-500" : "bg-slate-700"
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
+                                      mod.enabled
+                                        ? "translate-x-5"
+                                        : "translate-x-0.5"
+                                    }`}
+                                  />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteMod(mod)}
+                                  title="Xóa mod"
+                                  className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
                             </div>
-                            <p className="text-xs text-slate-400">
-                              {mod.description}
-                            </p>
-                          </div>
 
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              onClick={() => handleToggleMod(mod)}
-                              title={mod.enabled ? "Tắt mod" : "Bật mod"}
-                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
-                                mod.enabled ? "bg-orange-500" : "bg-slate-700"
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow transition-transform ${
-                                  mod.enabled
-                                    ? "translate-x-5"
-                                    : "translate-x-0.5"
-                                }`}
-                              />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteMod(mod)}
-                              title="Xóa mod"
-                              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-400"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </div>
+                            {isUe4ssConfig && parsed ? (
+                              <div className="mt-3 space-y-2.5">
+                                <div className="flex flex-wrap gap-2 text-[11px]">
+                                  <span className="rounded-md bg-amber-500/15 px-2.5 py-1 font-semibold text-amber-300">
+                                    Scrap x{Number(parsed.scrapMultiplier).toFixed(1)}
+                                  </span>
+                                  <span className="rounded-md bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-300">
+                                    Iron x{Number(parsed.ironMultiplier).toFixed(1)}
+                                  </span>
+                                  <span className="rounded-md bg-purple-500/15 px-2.5 py-1 font-semibold text-purple-300">
+                                    Lumenite x{Number(parsed.lumeniteMultiplier).toFixed(1)}
+                                  </span>
+                                  <span className="rounded-md bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-300">
+                                    Auto-Loot: {parsed.autoLootEnabled ? "Bật" : "Tắt"}
+                                  </span>
+                                  <span className="rounded-md bg-[#1f2638] px-2.5 py-1 font-mono text-slate-200">
+                                    Phím tắt: {hotkey}
+                                  </span>
+                                </div>
+                                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs text-slate-300">
+                                  <span className="font-semibold text-emerald-300">
+                                    Cách dùng:{" "}
+                                  </span>
+                                  Giữ công tắc mod đang <b>BẬT</b> → Vào game chơi bình thường. Mod tự nhân tài nguyên &amp; XP; nhấn phím <kbd className="rounded bg-[#1f2638] px-1.5 py-0.5 font-mono text-[11px] text-orange-300">{hotkey}</kbd> để hút đồ xung quanh.
+                                </div>
+                              </div>
+                            ) : isRadarConfig && parsed ? (
+                              <div className="mt-3 space-y-2.5">
+                                <div className="flex flex-wrap gap-2 text-[11px]">
+                                  <span className="rounded-md bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-300">
+                                    Bán kính quét: {Number(parsed.scanRadiusM)}m
+                                  </span>
+                                  <span className="rounded-md bg-orange-500/15 px-2.5 py-1 font-semibold text-orange-300">
+                                    Rương · Nhẫn · Tome · Simulacrum
+                                  </span>
+                                  <span className="rounded-md bg-[#1f2638] px-2.5 py-1 font-mono text-slate-200">
+                                    Phím tắt: {hotkey}
+                                  </span>
+                                </div>
+                                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs text-slate-300">
+                                  <span className="font-semibold text-emerald-300">
+                                    Cách dùng:{" "}
+                                  </span>
+                                  Mở tab <b>World Analyzer &amp; Rương xịn</b> → bấm <b>Ghim nổi trên Game</b> → vào game Remnant chơi bình thường. Radar tự hiển thị rương &amp; đồ xịn quanh bạn (bấm <kbd className="rounded bg-[#1f2638] px-1.5 py-0.5 font-mono text-[11px] text-orange-300">{hotkey}</kbd> để bật/tắt nhanh).
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+                                Bản nháp Blueprint chưa xuất script UE4SS. Hãy xóa bản này và tạo mới ở tab{" "}
+                                <button
+                                  onClick={() => setActiveTab("resources")}
+                                  className="font-semibold text-orange-300 underline"
+                                >
+                                  Tài nguyên &amp; UE4SS
+                                </button>{" "}
+                                hoặc{" "}
+                                <button
+                                  onClick={() => setActiveTab("loot_map")}
+                                  className="font-semibold text-emerald-300 underline"
+                                >
+                                  World Analyzer &amp; Rương xịn
+                                </button>
+                                .
+                              </div>
+                            )}
 
-                        <pre className="mt-3 overflow-x-auto rounded-lg bg-[#0d0f14] p-3 font-mono text-[11px] text-slate-300">
-                          {mod.blueprintJson}
-                        </pre>
-                      </div>
-                    ))}
-                  </div>
+                            <details className="mt-2.5 text-[11px] text-slate-500">
+                              <summary className="cursor-pointer hover:text-slate-300">
+                                Xem thông số kỹ thuật (Blueprint JSON)
+                              </summary>
+                              <pre className="mt-2 overflow-x-auto rounded-lg bg-[#0d0f14] p-3 font-mono text-[11px] text-slate-300">
+                                {mod.blueprintJson}
+                              </pre>
+                            </details>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -809,10 +932,19 @@ export default function App() {
               {activeTab === "loot_map" && (
                 <div className="space-y-6">
                   {selectedGame.adapterId === "remnant_fta" && (
-                    <RemnantWorldAnalyzer
-                      game={selectedGame}
-                      onNotice={showNotice}
-                    />
+                    <>
+                      <LootRadarPanel
+                        game={selectedGame}
+                        onDeployed={async () => {
+                          setMods(await api.listMods(selectedGame.id));
+                        }}
+                        onNotice={showNotice}
+                      />
+                      <RemnantWorldAnalyzer
+                        game={selectedGame}
+                        onNotice={showNotice}
+                      />
+                    </>
                   )}
 
                   <div className="flex items-center justify-between">
