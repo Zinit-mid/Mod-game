@@ -30,12 +30,23 @@ interface Props {
 export function Ue4ssResourceBuilder({ game, onDeployed, onNotice }: Props) {
   const [cfg, setCfg] = useState<ResourceModConfig>(DEFAULT_CFG);
   const [preview, setPreview] = useState<GeneratedUe4ssMod | null>(null);
-  const [codeTab, setCodeTab] = useState<"config" | "main">("config");
+  const [codeTab, setCodeTab] = useState<"config" | "main" | "log">("config");
+  const [ue4ssLog, setUe4ssLog] = useState<string>("");
   const [deploying, setDeploying] = useState(false);
 
   useEffect(() => {
     api.previewUe4ssResourceMod(cfg).then(setPreview).catch(() => {});
   }, [cfg]);
+
+  const handleLoadLog = async () => {
+    setCodeTab("log");
+    try {
+      const txt = await api.readUe4ssLog(game.id);
+      setUe4ssLog(txt);
+    } catch (err) {
+      setUe4ssLog(String(err));
+    }
+  };
 
   const handleDeploy = async () => {
     setDeploying(true);
@@ -230,15 +241,27 @@ export function Ue4ssResourceBuilder({ game, onDeployed, onNotice }: Props) {
             >
               Scripts/main.lua
             </button>
+            <button
+              onClick={handleLoadLog}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                codeTab === "log"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Log UE4SS
+            </button>
           </div>
         </div>
 
         <pre className="mt-3 max-h-[420px] flex-1 overflow-auto rounded-lg bg-[#0d0f14] p-3.5 font-mono text-[11px] leading-relaxed text-emerald-200/90">
-          {preview
-            ? codeTab === "config"
-              ? preview.configLua
-              : preview.mainLua
-            : "Đang sinh mã Lua..."}
+          {codeTab === "log"
+            ? ue4ssLog || "Bấm tab 'Log UE4SS' sau khi mở game để kiểm tra mod đã nạp thành công chưa."
+            : preview
+              ? codeTab === "config"
+                ? preview.configLua
+                : preview.mainLua
+              : "Đang sinh mã Lua..."}
         </pre>
       </div>
     </div>

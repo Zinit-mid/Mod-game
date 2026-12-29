@@ -209,6 +209,12 @@ fn scan_installed_games() -> Vec<DiscoveredGame> {
     core_scan_installed_games()
 }
 
+#[tauri::command]
+fn read_ue4ss_log(state: State<'_, AppState>, game_id: String) -> Result<String, String> {
+    let svc = state.service.lock().map_err(|e| e.to_string())?;
+    svc.read_ue4ss_log(&game_id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -248,6 +254,7 @@ pub fn run() {
             check_game_dependencies,
             install_game_dependency,
             scan_installed_games,
+            read_ue4ss_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModForge Studio");

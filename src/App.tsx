@@ -462,7 +462,7 @@ export default function App() {
           <div className="flex items-center justify-between text-slate-300">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              ModForge v0.1.2
+              ModForge v0.1.3
             </span>
             <span className="text-[10px] text-slate-500">100% Local</span>
           </div>

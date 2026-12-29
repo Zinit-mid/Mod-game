@@ -29,7 +29,7 @@ impl Default for ResourceModConfig {
             xp_multiplier: 1.5,
             auto_loot_enabled: true,
             auto_loot_radius: 1200,
-            auto_loot_defer_ms: 200,
+            auto_loot_defer_ms: 250,
             grant_hotkey: "F7".to_string(),
             grant_scrap_amount: 1000,
             grant_lumenite_amount: 5,
@@ -46,8 +46,82 @@ pub struct GeneratedUe4ssMod {
     pub deployed_path: Option<String>,
 }
 
-/// Generates clean, update-resilient UE4SS Lua scripts (config.lua + main.lua)
-/// for Remnant: From the Ashes using runtime UObject reflection instead of hardcoded offsets.
+/// Resolves the actual UE4SS `Mods/` directory for Remnant: From the Ashes.
+/// Supports both:
+/// - RE-UE4SS v3.0.1 stable layout: `Remnant/Binaries/Win64/Mods/` (or `WinGDK/Mods/`)
+/// - RE-UE4SS experimental layout: `Remnant/Binaries/Win64/ue4ss/Mods/` (or `WinGDK/ue4ss/Mods/`)
+pub fn resolve_ue4ss_mods_dir(game_install_path: &Path) -> PathBuf {
+    let binaries = game_install_path.join("Remnant").join("Binaries");
+    let bin_dir = if binaries.join("Win64").is_dir() {
+        binaries.join("Win64")
+    } else if binaries.join("WinGDK").is_dir() {
+        binaries.join("WinGDK")
+    } else {
+        binaries.join("Win64")
+    };
+
+    // Experimental layout: <bin>/ue4ss/UE4SS.dll or <bin>/ue4ss/Mods/mods.txt
+    if bin_dir.join("ue4ss").join("UE4SS.dll").is_file()
+        || bin_dir
+            .join("ue4ss")
+            .join("Mods")
+            .join("mods.txt")
+            .is_file()
+    {
+        return bin_dir.join("ue4ss").join("Mods");
+    }
+
+    // Standard v3.0.1 stable layout: <bin>/UE4SS.dll or <bin>/Mods/mods.txt
+    if bin_dir.join("UE4SS.dll").is_file() || bin_dir.join("Mods").join("mods.txt").is_file() {
+        return bin_dir.join("Mods");
+    }
+
+    // Fallback: if <bin>/ue4ss exists, use it; otherwise standard <bin>/Mods
+    if bin_dir.join("ue4ss").is_dir() {
+        bin_dir.join("ue4ss").join("Mods")
+    } else {
+        bin_dir.join("Mods")
+    }
+}
+
+/// Updates `mods.txt` inside the UE4SS `Mods/` directory so both `UE4SS v3.0.1` (`mods.txt`)
+/// and `experimental-latest` (`enabled.txt`) load or disable our mod reliably.
+pub fn sync_mods_txt(mods_dir: &Path, mod_folder_name: &str, enabled: bool) -> std::io::Result<()> {
+    let mods_txt = mods_dir.join("mods.txt");
+    let flag = if enabled { "1" } else { "0" };
+    let target_line = format!("{} : {}", mod_folder_name, flag);
+
+    let existing = fs::read_to_string(&mods_txt).unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    let mut updated = false;
+
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        if let Some((left, _)) = trimmed.split_once(':') {
+            if left.trim().eq_ignore_ascii_case(mod_folder_name) {
+                lines.push(target_line.clone());
+                updated = true;
+                continue;
+            }
+        }
+        lines.push(line.to_string());
+    }
+
+    if !updated {
+        lines.push(target_line);
+    }
+
+    let mut content = lines.join("\n");
+    content.push('\n');
+    fs::write(&mods_txt, content)
+}
+
+/// Generates update-resilient UE4SS Lua scripts (config.lua + main.lua)
+/// for Remnant: From the Ashes covering:
+/// 1. Scrap / Iron / Lumenite pickup multiplier (multi-hook with recursion guard)
+/// 2. Experience (XP) multiplier (ProgressionComponent:AddExperience)
+/// 3. Safe Auto-Loot for nearby ground resources (strict whitelist + empty Owner check)
+/// 4. Hotkey manual sweep & diagnostic logging to UE4SS.log
 pub fn generate_ue4ss_resource_mod(cfg: &ResourceModConfig) -> GeneratedUe4ssMod {
     let safe_folder = sanitize_folder_name(&cfg.mod_folder_name);
 
@@ -82,8 +156,8 @@ return {{
         grant_lumenite = cfg.grant_lumenite_amount,
     );
 
-    let main_lua = r#"-- ModForge Studio — Remnant: From the Ashes Resource & Auto-Loot Mod (UE4SS)
--- Uses UE4 runtime reflection (FindAllOf / RegisterHook) so it survives minor patches.
+    let main_lua = r#"-- ModForge Studio — Remnant: From the Ashes Resource, XP & Auto-Loot Mod (UE4SS)
+-- Verified layout for both UE4SS v3.0.1 (Mods/) and experimental-latest (ue4ss/Mods/).
 
 local Config = require("config")
 
@@ -95,103 +169,242 @@ local function resolveKey(name)
     if Key and Key[name] then
         return Key[name]
     end
-    return Key and Key.F7 or 0x76
+    return (Key and Key.F7) or 0x76
 end
 
-local function scaleAmount(itemName, baseQty)
-    if not itemName or type(baseQty) ~= "number" or baseQty <= 0 then
-        return baseQty
-    end
-    local lower = string.lower(itemName)
+local function getMultiplierForName(itemName)
+    if not itemName then return 1.0 end
+    local lower = string.lower(tostring(itemName))
     if string.find(lower, "scrap") then
-        return math.max(1, math.floor(baseQty * Config.ScrapMultiplier))
+        return Config.ScrapMultiplier or 1.0
     elseif string.find(lower, "iron") then
-        return math.max(1, math.floor(baseQty * Config.IronMultiplier))
+        return Config.IronMultiplier or 1.0
     elseif string.find(lower, "lumenite") then
-        return math.max(1, math.floor(baseQty * Config.LumeniteMultiplier))
+        return Config.LumeniteMultiplier or 1.0
     end
-    return baseQty
+    return 1.0
 end
 
--- 1. Hook inventory item additions to multiply Scrap / Iron / Lumenite drops
-local hookInstalled = false
-local function tryInstallHooks()
-    if hookInstalled then return end
+-- Whitelist for ground Auto-Loot: ONLY resources & ammo.
+-- Never touches weapons, armor, rings, amulets, tomes, simulacrum, or quest items.
+local function isSafeAutoLootItem(fullName)
+    if not fullName then return false end
+    local lower = string.lower(tostring(fullName))
+    if string.find(lower, "simulacrum") or string.find(lower, "tome") or string.find(lower, "quest") then
+        return false
+    end
+    return string.find(lower, "scrap") ~= nil
+        or string.find(lower, "iron") ~= nil
+        or string.find(lower, "lumenite") ~= nil
+        or string.find(lower, "ammo") ~= nil
+        or string.find(lower, "crystal") ~= nil
+        or string.find(lower, "fragment") ~= nil
+end
+
+local function getPlayerPawnAndInventory()
+    local pc = FindFirstOf("PlayerController")
+    if not pc or not pc:IsValid() then return nil, nil end
+    local pawn = pc.Pawn
+    if not pawn or not pawn:IsValid() then return nil, nil end
+
+    local inv = nil
+    pcall(function()
+        if pawn.Inventory and pawn.Inventory:IsValid() then
+            inv = pawn.Inventory
+        elseif pawn.GetComponentByClass then
+            local invClass = StaticFindObject("/Script/GunfireRuntime.InventoryComponent")
+            if invClass and invClass:IsValid() then
+                local comp = pawn:GetComponentByClass(invClass)
+                if comp and comp:IsValid() then inv = comp end
+            end
+        end
+    end)
+    if not inv then
+        pcall(function()
+            local allInv = FindAllOf("InventoryComponent")
+            if allInv then
+                for _, c in ipairs(allInv) do
+                    if c:IsValid() then
+                        local owner = c:GetOwner()
+                        if owner and owner:IsValid() and owner:GetAddress() == pawn:GetAddress() then
+                            inv = c
+                            break
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    return pawn, inv
+end
+
+-- 1. Resource & XP Hooks (tries multiple GunfireRuntime / Remnant function paths)
+local installedHooks = {}
+
+local function tryRegisterHook(funcPath, callback)
+    if installedHooks[funcPath] then return true end
     local ok, err = pcall(function()
-        RegisterHook("/Script/GunfireRuntime.InventoryComponent:AddItem", function(self, ItemBP, Quantity)
+        RegisterHook(funcPath, callback)
+    end)
+    if ok then
+        installedHooks[funcPath] = true
+        log("Hooked OK: " .. funcPath)
+        return true
+    else
+        return false, err
+    end
+end
+
+local function installAllHooks()
+    -- A) InventoryComponent:AddItem (scales Quantity parameter in-place)
+    local addItemHandler = function(self, ItemBP, Quantity)
+        pcall(function()
             if not ItemBP or not Quantity then return end
             local itemObj = ItemBP:get()
             local qty = Quantity:get()
+            if type(qty) ~= "number" or qty <= 0 then return end
             if itemObj and itemObj:IsValid() then
-                local name = itemObj:GetFullName()
-                local boosted = scaleAmount(name, qty)
-                if boosted ~= qty then
+                local mult = getMultiplierForName(itemObj:GetFullName())
+                if mult > 1.0 then
+                    local boosted = math.max(1, math.floor(qty * mult + 0.5))
                     Quantity:set(boosted)
                 end
             end
         end)
-    end)
-    if ok then
-        hookInstalled = true
-        log("Installed InventoryComponent:AddItem resource multiplier hook.")
-    else
-        log("Waiting for GunfireRuntime classes to load: " .. tostring(err))
     end
+
+    tryRegisterHook("/Script/GunfireRuntime.InventoryComponent:AddItem", addItemHandler)
+    tryRegisterHook("/Script/GunfireRuntime.InventoryComponent:ServerAddItem", addItemHandler)
+
+    -- B) InventoryComponent:AddQuantity (some drops add quantity directly by item class/ID)
+    local addQtyHandler = function(self, ItemBP, Quantity)
+        pcall(function()
+            if not ItemBP or not Quantity then return end
+            local itemObj = ItemBP:get()
+            local qty = Quantity:get()
+            if type(qty) ~= "number" or qty <= 0 then return end
+            if itemObj and itemObj:IsValid() then
+                local mult = getMultiplierForName(itemObj:GetFullName())
+                if mult > 1.0 then
+                    local boosted = math.max(1, math.floor(qty * mult + 0.5))
+                    Quantity:set(boosted)
+                end
+            end
+        end)
+    end
+    tryRegisterHook("/Script/GunfireRuntime.InventoryComponent:AddQuantity", addQtyHandler)
+
+    -- C) Experience (XP) Multiplier hooks
+    local xpHandler = function(self, Experience)
+        pcall(function()
+            if not Experience then return end
+            local mult = Config.XpMultiplier or 1.0
+            if mult <= 1.0 then return end
+            local xp = Experience:get()
+            if type(xp) == "number" and xp > 0 then
+                local boosted = math.max(1, math.floor(xp * mult + 0.5))
+                Experience:set(boosted)
+            end
+        end)
+    end
+    tryRegisterHook("/Script/GunfireRuntime.ProgressionComponent:AddExperience", xpHandler)
+    tryRegisterHook("/Script/Remnant.RemnantProgressionComponent:AddExperience", xpHandler)
+    tryRegisterHook("/Script/GunfireRuntime.TraitsComponent:AddExperience", xpHandler)
 end
 
--- 2. Optional Auto-Loot helper for nearby dropped resources
+-- 2. Safe Auto-Loot for ground items (checks empty Owner so equipped gear is never touched)
 local function runAutoLootPass()
-    if not Config.AutoLootEnabled then return end
+    if not Config.AutoLootEnabled then return 0 end
+    local pickedCount = 0
+
     pcall(function()
-        local pickups = FindAllOf("Item_Material_Base_C")
-        if not pickups then return end
-        local pc = FindFirstOf("PlayerController")
-        if not pc or not pc:IsValid() then return end
-        local pawn = pc.Pawn
-        if not pawn or not pawn:IsValid() then return end
+        local pawn, inv = getPlayerPawnAndInventory()
+        if not pawn then return end
 
         local pLoc = pawn:K2_GetActorLocation()
-        for _, item in ipairs(pickups) do
-            if item:IsValid() then
-                local iLoc = item:K2_GetActorLocation()
-                local dx = pLoc.X - iLoc.X
-                local dy = pLoc.Y - iLoc.Y
-                local dz = pLoc.Z - iLoc.Z
-                local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-                if dist <= Config.AutoLootRadius and item.UseItem then
-                    item:UseItem(pawn)
+        if not pLoc then return end
+        local radiusSq = (Config.AutoLootRadius or 1200) * (Config.AutoLootRadius or 1200)
+
+        local items = FindAllOf("Item")
+        if not items then return end
+
+        for _, item in ipairs(items) do
+            if item and item:IsValid() then
+                local fullName = item:GetFullName()
+                if isSafeAutoLootItem(fullName) then
+                    -- Must NOT have an owner (i.e. lying on the ground, not equipped)
+                    local owner = nil
+                    pcall(function() owner = item:GetOwner() end)
+                    local isOnGround = (not owner) or (not owner:IsValid())
+
+                    if isOnGround then
+                        local iLoc = nil
+                        pcall(function() iLoc = item:K2_GetActorLocation() end)
+                        if iLoc then
+                            local dx = pLoc.X - iLoc.X
+                            local dy = pLoc.Y - iLoc.Y
+                            local dz = pLoc.Z - iLoc.Z
+                            local distSq = dx * dx + dy * dy + dz * dz
+                            if distSq <= radiusSq then
+                                local okPick = false
+                                if inv and inv:IsValid() then
+                                    okPick = pcall(function() inv:ServerPickupItem(item) end)
+                                    if not okPick then
+                                        okPick = pcall(function() inv:PickupItem(item) end)
+                                    end
+                                end
+                                if not okPick then
+                                    okPick = pcall(function() pawn:PickupItem(item) end)
+                                end
+                                if not okPick then
+                                    okPick = pcall(function() item:Interact(pawn) end)
+                                end
+                                if okPick then
+                                    pickedCount = pickedCount + 1
+                                end
+                            end
+                        end
+                    end
                 end
             end
         end
     end)
+
+    return pickedCount
 end
 
--- 3. Hotkey to re-sync hooks or trigger manual auto-loot sweep
+-- 3. Hotkey: re-attach hooks, sweep nearby loot, and log diagnostic state to UE4SS.log
 RegisterKeyBind(resolveKey(Config.GrantHotkey), function()
-    tryInstallHooks()
-    runAutoLootPass()
+    installAllHooks()
+    local picked = runAutoLootPass()
+    local pawn, inv = getPlayerPawnAndInventory()
     log(string.format(
-        "Hotkey %s triggered (Scrap x%.1f, Iron x%.1f, Lumenite x%.1f, AutoLoot=%s)",
+        "Hotkey %s -> picked=%d | pawn=%s | inv=%s | Scrap=x%.1f Iron=x%.1f Lumenite=x%.1f XP=x%.1f",
         Config.GrantHotkey,
+        picked,
+        pawn and pawn:GetFullName() or "nil",
+        inv and inv:GetFullName() or "nil",
         Config.ScrapMultiplier,
         Config.IronMultiplier,
         Config.LumeniteMultiplier,
-        tostring(Config.AutoLootEnabled)
+        Config.XpMultiplier
     ))
 end)
 
--- Periodic lightweight auto-loot loop
-if LoopAsync and Config.AutoLootEnabled then
-    LoopAsync(math.max(250, Config.AutoLootDeferMs), function()
-        tryInstallHooks()
-        runAutoLootPass()
+-- Lightweight background loop (auto-installs hooks once world loads + periodic Auto-Loot)
+if LoopAsync then
+    LoopAsync(math.max(300, Config.AutoLootDeferMs or 300), function()
+        installAllHooks()
+        if Config.AutoLootEnabled then
+            runAutoLootPass()
+        end
         return false
     end)
 else
-    tryInstallHooks()
+    installAllHooks()
 end
 
-log("Loaded ModForge Resource Mod successfully.")
+log("ModForge_Resources loaded! Waiting for player world to attach hooks...")
 "#
     .to_string();
 
@@ -203,20 +416,15 @@ log("Loaded ModForge Resource Mod successfully.")
     }
 }
 
-/// Deploys the generated UE4SS Lua mod directly into:
-/// `<game_install_path>/Remnant/Binaries/Win64/ue4ss/Mods/<mod_folder_name>/`
+/// Deploys the generated UE4SS Lua mod directly into the detected UE4SS `Mods/` folder
+/// and registers it in both `enabled.txt` and `mods.txt`.
 pub fn deploy_ue4ss_mod(
     game_install_path: &Path,
     cfg: &ResourceModConfig,
 ) -> std::io::Result<GeneratedUe4ssMod> {
     let mut generated = generate_ue4ss_resource_mod(cfg);
-    let mod_root: PathBuf = game_install_path
-        .join("Remnant")
-        .join("Binaries")
-        .join("Win64")
-        .join("ue4ss")
-        .join("Mods")
-        .join(&generated.mod_folder_name);
+    let mods_dir = resolve_ue4ss_mods_dir(game_install_path);
+    let mod_root: PathBuf = mods_dir.join(&generated.mod_folder_name);
 
     let scripts_dir = mod_root.join("Scripts");
     fs::create_dir_all(&scripts_dir)?;
@@ -224,12 +432,13 @@ pub fn deploy_ue4ss_mod(
     fs::write(mod_root.join("enabled.txt"), b"")?;
     fs::write(scripts_dir.join("config.lua"), &generated.config_lua)?;
     fs::write(scripts_dir.join("main.lua"), &generated.main_lua)?;
+    sync_mods_txt(&mods_dir, &generated.mod_folder_name, true)?;
 
     generated.deployed_path = Some(mod_root.to_string_lossy().to_string());
     Ok(generated)
 }
 
-/// Creates or deletes `enabled.txt` inside `<game_install_path>/Remnant/Binaries/Win64/ue4ss/Mods/<folder>/`
+/// Creates or deletes `enabled.txt` AND updates `mods.txt` inside the detected UE4SS `Mods/` folder
 /// without deleting `Scripts/config.lua` or `Scripts/main.lua`.
 pub fn set_ue4ss_mod_enabled(
     game_install_path: &Path,
@@ -237,13 +446,8 @@ pub fn set_ue4ss_mod_enabled(
     enabled: bool,
 ) -> std::io::Result<PathBuf> {
     let safe_folder = sanitize_folder_name(mod_folder_name);
-    let mod_root = game_install_path
-        .join("Remnant")
-        .join("Binaries")
-        .join("Win64")
-        .join("ue4ss")
-        .join("Mods")
-        .join(safe_folder);
+    let mods_dir = resolve_ue4ss_mods_dir(game_install_path);
+    let mod_root = mods_dir.join(&safe_folder);
     let enabled_file = mod_root.join("enabled.txt");
 
     if enabled {
@@ -252,6 +456,8 @@ pub fn set_ue4ss_mod_enabled(
     } else if enabled_file.exists() {
         fs::remove_file(&enabled_file)?;
     }
+
+    let _ = sync_mods_txt(&mods_dir, &safe_folder, enabled);
 
     Ok(enabled_file)
 }

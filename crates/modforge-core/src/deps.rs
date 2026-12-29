@@ -46,12 +46,17 @@ pub fn check_game_dependencies(game: &GameRecord) -> Vec<DependencyStatus> {
 
     match game.adapter_id.as_str() {
         "remnant_fta" => {
-            let win64_dir = install_path
-                .join("Remnant")
-                .join("Binaries")
-                .join("Win64");
+            let binaries = install_path.join("Remnant").join("Binaries");
+            let win64_dir = if binaries.join("Win64").is_dir() {
+                binaries.join("Win64")
+            } else if binaries.join("WinGDK").is_dir() {
+                binaries.join("WinGDK")
+            } else {
+                binaries.join("Win64")
+            };
             let has_dll = win64_dir.join("dwmapi.dll").is_file()
-                || win64_dir.join("xinput1_3.dll").is_file();
+                || win64_dir.join("xinput1_3.dll").is_file()
+                || win64_dir.join("UE4SS.dll").is_file();
             let has_ue4ss_dir = win64_dir.join("ue4ss").is_dir()
                 || win64_dir.join("Mods").is_dir();
 
@@ -67,7 +72,7 @@ pub fn check_game_dependencies(game: &GameRecord) -> Vec<DependencyStatus> {
                     name: "RE-UE4SS Mod Loader (Thư viện chạy Mod Lua)".to_string(),
                     installed: has_dll && has_ue4ss_dir,
                     target_dir: win64_dir.to_string_lossy().to_string(),
-                    description: "Bắt buộc để chạy mod tài nguyên (Scrap/Iron/Lumenite) và Auto-Loot trong Remnant: From the Ashes.".to_string(),
+                    description: "Bắt buộc để chạy mod tài nguyên (Scrap/Iron/Lumenite), XP và Auto-Loot trong Remnant: From the Ashes.".to_string(),
                     auto_installable: true,
                 },
                 DependencyStatus {
@@ -234,6 +239,35 @@ pub fn extract_zip_bytes(zip_bytes: &[u8], dest_dir: &Path) -> Result<usize, Str
     }
 
     Ok(count)
+}
+
+/// Reads the tail of `UE4SS.log` (checking both `Win64/UE4SS.log` and `Win64/ue4ss/UE4SS.log`,
+/// as well as `WinGDK`) so the user can verify in 1 click whether UE4SS and ModForge_Resources loaded.
+pub fn read_ue4ss_log(install_path: &Path) -> Result<String, String> {
+    let binaries = install_path.join("Remnant").join("Binaries");
+    let candidates = [
+        binaries.join("Win64").join("UE4SS.log"),
+        binaries.join("Win64").join("ue4ss").join("UE4SS.log"),
+        binaries.join("WinGDK").join("UE4SS.log"),
+        binaries.join("WinGDK").join("ue4ss").join("UE4SS.log"),
+    ];
+
+    for path in &candidates {
+        if path.is_file() {
+            let content = fs::read_to_string(path)
+                .map_err(|e| format!("Không đọc được {}: {}", path.display(), e))?;
+            let lines: Vec<&str> = content.lines().collect();
+            let start = lines.len().saturating_sub(80);
+            return Ok(format!(
+                "=== {} (hiển thị {} dòng cuối) ===\n{}",
+                path.display(),
+                lines.len() - start,
+                lines[start..].join("\n")
+            ));
+        }
+    }
+
+    Err("Chưa tìm thấy file UE4SS.log — hãy đảm bảo bạn đã cài RE-UE4SS và mở game Remnant ít nhất 1 lần.".into())
 }
 
 #[cfg(test)]

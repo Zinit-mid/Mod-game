@@ -697,4 +697,9 @@ export const api = {
       },
     ];
   },
+
+  async readUe4ssLog(gameId: string): Promise<string> {
+    if (isTauriRuntime()) return invoke("read_ue4ss_log", { gameId });
+    return "=== UE4SS.log (Preview) ===\n[ModForge_Resources] ModForge_Resources loaded!\n[ModForge_Resources] Hooked OK: /Script/GunfireRuntime.InventoryComponent:AddItem";
+  },
 };

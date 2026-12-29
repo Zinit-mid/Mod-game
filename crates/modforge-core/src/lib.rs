@@ -18,7 +18,7 @@ use crate::adapters::detect_adapter;
 use crate::backup::copy_recursive;
 use crate::db::{Database, DbResult};
 use crate::deps::{
-    check_game_dependencies, install_remnant_dependency, DependencyStatus,
+    check_game_dependencies, install_remnant_dependency, read_ue4ss_log, DependencyStatus,
     InstallDependencyResult,
 };
 use crate::models::{
@@ -29,8 +29,8 @@ use crate::models::{
 use crate::remnant_save::{analyze_save_file, locate_remnant_save_file, WorldAnalysisResult};
 use crate::snapshot::{compute_game_fingerprint, diff_translations};
 use crate::ue4ss_generator::{
-    deploy_ue4ss_mod, generate_ue4ss_resource_mod, set_ue4ss_mod_enabled, GeneratedUe4ssMod,
-    ResourceModConfig,
+    deploy_ue4ss_mod, generate_ue4ss_resource_mod, resolve_ue4ss_mods_dir, set_ue4ss_mod_enabled,
+    sync_mods_txt, GeneratedUe4ssMod, ResourceModConfig,
 };
 
 pub struct ModForgeService {
@@ -383,16 +383,12 @@ impl ModForgeService {
         if game.adapter_id == "remnant_fta" {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&mod_rec.blueprint_json) {
                 if let Some(folder_name) = val.get("modFolderName").and_then(|v| v.as_str()) {
-                    let mod_root = Path::new(&game.install_path)
-                        .join("Remnant")
-                        .join("Binaries")
-                        .join("Win64")
-                        .join("ue4ss")
-                        .join("Mods")
-                        .join(folder_name);
+                    let mods_dir = resolve_ue4ss_mods_dir(Path::new(&game.install_path));
+                    let mod_root = mods_dir.join(folder_name);
                     if mod_root.exists() {
                         let _ = std::fs::remove_dir_all(&mod_root);
                     }
+                    let _ = sync_mods_txt(&mods_dir, folder_name, false);
                 }
             }
         }
@@ -431,6 +427,11 @@ impl ModForgeService {
     ) -> Result<InstallDependencyResult, String> {
         let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
         install_remnant_dependency(Path::new(&game.install_path), dependency_id)
+    }
+
+    pub fn read_ue4ss_log(&self, game_id: &str) -> Result<String, String> {
+        let game = self.db.get_game(game_id).map_err(|e| e.to_string())?;
+        read_ue4ss_log(Path::new(&game.install_path))
     }
 }
 
